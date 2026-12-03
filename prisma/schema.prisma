@@ -1,0 +1,191 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum SearchType {
+  username
+  email
+  phone
+}
+
+enum SearchStatus {
+  queued
+  running
+  completed
+  partial
+  failed
+  cancelled
+}
+
+enum PlatformStatus {
+  pending
+  checking
+  found
+  not_found
+  error
+  rate_limited
+  disabled
+  not_configured
+}
+
+enum ConfidenceLevel {
+  low
+  medium
+  high
+}
+
+enum PlatformCategory {
+  social
+  developer
+  gaming
+  video
+  professional
+  other
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String
+  role          Role      @default(USER)
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  searches      Search[]
+  savedResults  SavedResult[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model Search {
+  id              String       @id @default(cuid())
+  userId          String?
+  queryType       SearchType
+  queryHash       String
+  queryDisplay    String
+  status          SearchStatus @default(queued)
+  isAnonymous     Boolean      @default(false)
+  enableRecursive Boolean      @default(false)
+  resultCount     Int          @default(0)
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  user            User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  results         SearchResult[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("searches")
+}
+
+model SearchResult {
+  id                 String          @id @default(cuid())
+  searchId           String
+  platformId         String
+  platformName       String
+  platformCategory   PlatformCategory @default(other)
+  status             PlatformStatus
+  profileUrl         String?
+  username           String?
+  displayName        String?
+  avatarUrl          String?
+  bio                String?         @db.Text
+  location           String?
+  followers          Int?
+  following          Int?
+  postsCount         Int?
+  confidence         ConfidenceLevel?
+  confidenceSignals  String[]
+  metadata           Json?           @default("{}")
+  checkedAt          DateTime        @default(now())
+  durationMs         Int?
+  errorMessage       String?
+
+  search             Search          @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  savedResults       SavedResult[]
+
+  @@index([searchId])
+  @@index([platformId])
+  @@index([status])
+  @@map("search_results")
+}
+
+model SavedResult {
+  id             String   @id @default(cuid())
+  userId         String
+  searchResultId String
+  notes          String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  searchResult   SearchResult @relation(fields: [searchResultId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, searchResultId])
+  @@index([userId])
+  @@map("saved_results")
+}
+
+model Platform {
+  id          String          @id
+  name        String
+  category    PlatformCategory @default(other)
+  enabled     Boolean         @default(true)
+  requiresKey Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  healthLogs  PlatformHealth[]
+
+  @@map("platforms")
+}
+
+model PlatformHealth {
+  id           String   @id @default(cuid())
+  platformId   String
+  status       String
+  latencyMs    Int?
+  error        String?
+  checkedAt    DateTime @default(now())
+
+  platform     Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@index([platformId, checkedAt])
+  @@map("platform_health")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  resource  String?
+  ipAddress String?
+  userAgent String?
+  metadata  Json?    @default("{}")
+  createdAt DateTime @default(now())
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
